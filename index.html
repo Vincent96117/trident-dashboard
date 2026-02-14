@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TRIDENT Signals（前端復刻 BOT：掃幾百→挑10→AI→日誌）</title>
+  <style>
+    :root{
+      --bg:#0b0f14;
+      --panel:#101826;
+      --panel2:#0f1520;
+      --text:#e8eef7;
+      --muted:#9fb0c4;
+      --ok:#22c55e;
+      --warn:#f59e0b;
+      --danger:#ef4444;
+      --line:#1f2a3a;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+    }
+    body{ margin:0; font-family:var(--sans); background:var(--bg); color:var(--text); }
+    .wrap{ max-width:1200px; margin:0 auto; padding:18px; }
+    h1{ font-size:20px; margin:0 0 10px; }
+    .grid{ display:grid; grid-template-columns: 1.1fr 0.9fr; gap:14px; }
+    @media (max-width: 980px){ .grid{ grid-template-columns:1fr; } }
+    .card{ background:linear-gradient(180deg,var(--panel),var(--panel2)); border:1px solid var(--line); border-radius:14px; padding:14px; }
+    .row{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    label{ font-size:12px; color:var(--muted); display:block; margin-bottom:6px; }
+    input, select, textarea{ width:100%; background:#0b1220; border:1px solid var(--line); color:var(--text); border-radius:10px; padding:10px; }
+    textarea{ min-height:160px; font-family:var(--mono); font-size:12px; }
+    .btn{ background:#17233a; border:1px solid var(--line); color:var(--text); padding:10px 12px; border-radius:12px; cursor:pointer; }
+    .btn:hover{ border-color:#2b3a52; }
+    .btn.primary{ background:#1b2b48; }
+    .btn.danger{ background:#2b1820; }
+    .mono{ font-family:var(--mono); }
+    .muted{ color:var(--muted); }
+    .dot{ font-size:18px; line-height:0; }
+    table{ width:100%; border-collapse:collapse; font-size:12px; }
+    th, td{ border-bottom:1px solid var(--line); padding:8px 6px; text-align:left; }
+    th{ color:var(--muted); font-weight:600; }
+    .kpi{ display:flex; gap:14px; flex-wrap:wrap; }
+    .kpi > div{ background:#0b1220; border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+    .kpi .v{ font-size:16px; font-weight:700; }
+    pre{ background:#0b1220; border:1px solid var(--line); border-radius:12px; padding:12px; overflow:auto; }
+    .warnbox{ border:1px solid #3b2b12; background:#1b140a; color:#fbbf24; padding:10px 12px; border-radius:12px; font-size:12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>TRIDENT Signals（前端復刻 BOT：掃幾百→挑10→AI→日誌）</h1>
+
+    <div class="warnbox">
+      重要：此頁面不會下單、不會連交易 API。只使用幣安公開市場資料。Groq Key 會存在你的瀏覽器 localStorage，請勿公開分享此頁面與 Key。
+    </div>
+
+    <div class="grid" style="margin-top:12px;">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <div class="row" style="gap:8px;">
+            <span id="runDot" class="dot" style="color:var(--danger)">●</span>
+            <div>
+              <div style="font-weight:700;">掃描狀態：<span id="runStatus">未啟動</span></div>
+              <div class="muted" style="font-size:12px;">Universe：<span id="universeUsed">0</span> / <span id="universeTotal">0</span>　| Preselect：<span id="preselected">0</span>　| Top10：<span id="top10Count">0</span></div>
+            </div>
+          </div>
+          <div class="row">
+            <button class="btn primary" id="startBtn">開始掃描</button>
+            <button class="btn danger" id="stopBtn" disabled>停止</button>
+          </div>
+        </div>
+
+        <div class="kpi" style="margin-top:12px;">
+          <div>
+            <div class="muted" style="font-size:12px;">上次 cycle</div>
+            <div class="v" id="lastCycleAt">-</div>
+          </div>
+          <div>
+            <div class="muted" style="font-size:12px;">下次 cycle 倒數</div>
+            <div class="v" id="nextCycleIn">-</div>
+          </div>
+          <div>
+            <div class="muted" style="font-size:12px;">Scanner 狀態</div>
+            <div class="v" style="font-size:14px;" id="scannerStatus">-</div>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:14px;">
+          <div style="flex:1; min-width:180px;">
+            <label>Universe（先掃幾百支）</label>
+            <input id="universeSize" type="number" value="300" min="50" max="800" />
+          </div>
+          <div style="flex:1; min-width:180px;">
+            <label>Preselect（再挑幾十支做深度資料）</label>
+            <input id="preselectSize" type="number" value="60" min="20" max="200" />
+          </div>
+          <div style="flex:1; min-width:180px;">
+            <label>Top-K（送 AI 的數量）</label>
+            <input id="topK" type="number" value="10" min="3" max="25" />
+          </div>
+          <div style="flex:1; min-width:180px;">
+            <label>Cycle 週期（秒）</label>
+            <input id="intervalSec" type="number" value="30" min="10" max="300" />
+          </div>
+          <div style="flex:1; min-width:180px;">
+            <label>API 並行數（越大越快，但更易觸發限制）</label>
+            <input id="concurrency" type="number" value="8" min="2" max="25" />
+          </div>
+        </div>
+
+        <div style="margin-top:14px;">
+          <div class="row" style="justify-content:space-between; align-items:flex-end;">
+            <div>
+              <div style="font-weight:700;">Top-K 候選（依 BOT 式 anomaly+microstructure composite 排序）</div>
+              <div class="muted" style="font-size:12px;">欄位：score / anomaly_score / spreadZ / disZ / liqZ / vacuumZ / cvdZ</div>
+            </div>
+          </div>
+          <div style="overflow:auto; margin-top:10px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th>Score</th>
+                  <th>Anom</th>
+                  <th>SpreadZ</th>
+                  <th>DisZ</th>
+                  <th>LiqZ</th>
+                  <th>VacZ</th>
+                  <th>CvdZ</th>
+                  <th>Spread%</th>
+                  <th>Mark-Disloc%</th>
+                </tr>
+              </thead>
+              <tbody id="top10Body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="margin-top:14px;">
+          <label>掃描日誌（系統 log）</label>
+          <pre id="logBox" class="mono" style="min-height:110px;">（log）</pre>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:800;">AI（Groq Meta Llama）</div>
+        <div class="row" style="margin-top:12px;">
+          <div style="flex:1; min-width:220px;">
+            <label>Groq API Key（前台輸入）</label>
+            <input id="groqKey" type="password" placeholder="gsk_..." />
+          </div>
+          <div style="flex:1; min-width:220px;">
+            <label>模型</label>
+            <select id="groqModel">
+              <option value="llama-3.3-70b-versatile" selected>llama-3.3-70b-versatile</option>
+              <option value="llama-3.1-70b-versatile">llama-3.1-70b-versatile</option>
+              <option value="llama-3.1-8b-instant">llama-3.1-8b-instant</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:10px; align-items:center;">
+          <label style="display:flex; gap:8px; align-items:center; margin:0;">
+            <input id="autoAI" type="checkbox" />
+            <span class="muted">每次 cycle 自動把 Top-K 丟給 AI（會消耗 Token）</span>
+          </label>
+          <button class="btn primary" id="aiBtn" style="margin-left:auto;">請 AI 解讀（寫入日誌）</button>
+        </div>
+
+        <div style="margin-top:12px;">
+          <label>提示詞（越細越好，且強制 STRICT JSON）</label>
+          <textarea id="promptOverride"></textarea>
+          <div class="row" style="margin-top:8px;">
+            <button class="btn" id="resetPromptBtn">重設為預設提示詞</button>
+            <div style="flex:1"></div>
+            <div class="muted" style="font-size:12px;">提示詞會被寫入日誌（含 prompt_hash）</div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;">
+          <div class="row" style="justify-content:space-between;">
+            <div>
+              <div style="font-weight:700;">AI 輸出</div>
+              <div class="muted" style="font-size:12px;" id="aiStatus">-</div>
+            </div>
+          </div>
+          <pre id="aiOut" class="mono" style="min-height:180px;">（尚未呼叫 AI）</pre>
+        </div>
+
+        <div style="margin-top:12px;">
+          <div class="row" style="justify-content:space-between;">
+            <div style="font-weight:800;">交易日誌（AI 誰說了什麼）</div>
+            <div class="muted">總筆數：<span id="journalCount">0</span></div>
+          </div>
+          <div class="row" style="margin-top:10px;">
+            <button class="btn" id="exportJsonBtn">匯出 JSON</button>
+            <button class="btn" id="exportCsvBtn">匯出 CSV</button>
+            <button class="btn danger" id="clearJournalBtn" style="margin-left:auto;">清空日誌</button>
+          </div>
+          <pre id="journalBox" class="mono" style="min-height:240px; margin-top:10px;">（尚無日誌）</pre>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
